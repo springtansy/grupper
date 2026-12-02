@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Group Generator (0-Base Penalty)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; background: #f8fafc; color: #0f172a; }
+    .card { background: white; padding: 1.5rem; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 1.5rem; }
+    h1, h2 { margin-top: 0; }
+    textarea, select, input, button { padding: 0.5rem; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.95rem; }
+    textarea { width: 100%; height: 90px; box-sizing: border-box; }
+    .row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.75rem; }
+    button { background: #2563eb; color: white; border: none; cursor: pointer; font-weight: 600; padding: 0.6rem 1.2rem; }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: #64748b; }
+    .rule-item { display: flex; justify-content: space-between; background: #f1f5f9; padding: 0.4rem 0.8rem; border-radius: 6px; margin-bottom: 0.4rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; }
+    .group-box { background: #eff6ff; border: 1px solid #bfdbfe; padding: 1rem; border-radius: 8px; }
+    .warning { color: #b91c1c; font-weight: bold; }
+    .success { color: #15803d; font-weight: bold; }
+    .badge-ok { color: #15803d; font-weight: 600; }
+    .badge-miss { color: #b91c1c; font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <h1>Student Group Generator</h1>
+
+  <div class="card">
+    <h2>1. Students & Group Count</h2>
+    <p>Enter up to 25+ student names (one per line or comma-separated):</p>
+    <textarea id="studentsInput">Alice, Bob, Charlie, Diana, Evan, Fiona, George, Hannah, Ian, Julia, Kevin, Liam</textarea>
+    <div class="row" style="margin-top: 0.75rem;">
+      <label>Number of Groups: <input type="number" id="numGroups" value="3" min="2" max="15" style="width: 60px;"></label>
+      <button class="secondary" onclick="syncDropdowns()">Update Student Lists</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. Required & Optional Rules</h2>
+    <div class="row">
+      <select id="personA"></select>
+      <select id="ruleType" onchange="togglePoints()">
+        <option value="MUST_TOGETHER">MUST be together (Required)</option>
+        <option value="MUST_APART">MUST NOT be together (Required)</option>
+        <option value="PREFER">PREFER together (Penalty if split)</option>
+      </select>
+      <select id="personB"></select>
+      <input type="number" id="pointsInput" value="10" min="1" max="10" style="width: 65px; display: none;" title="Penalty Points if missed (1-10)">
+      <button onclick="addRule()">Add Rule</button>
+    </div>
+    <div id="rulesList"></div>
+  </div>
+
+  <div class="card">
+    <button onclick="generate()" style="width: 100%; font-size: 1.1rem;">Generate Optimal Groups (Target: 0)</button>
+    <div id="status" style="margin-top: 1rem;"></div>
+    <div id="output" class="grid" style="margin-top: 1rem;"></div>
+  </div>
+
+  <script>
+    let rules = [];
+
+    function getStudents() {
+      return document.getElementById("studentsInput").value
+        .split(/[\n,]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+    }
+
+    function syncDropdowns() {
+      const students = getStudents();
+      ["personA", "personB"].forEach((id, idx) => {
+        const sel = document.getElementById(id);
+        sel.innerHTML = students.map(s => `<option value="${s}">${s}</option>`).join("");
+        if (students.length > 1 && idx === 1) sel.selectedIndex = 1;
+      });
+    }
+
+    function togglePoints() {
+      const type = document.getElementById("ruleType").value;
+      document.getElementById("pointsInput").style.display = type === "PREFER" ? "inline-block" : "none";
+    }
+
+    function addRule() {
+      const a = document.getElementById("personA").value;
+      const b = document.getElementById("personB").value;
+      const type = document.getElementById("ruleType").value;
+      const pts = parseInt(document.getElementById("pointsInput").value, 10) || 1;
+      if (!a || !b || a === b) return alert("Please select two different students.");
+      rules.push({ a, b, type, pts });
+      renderRules();
+    }
+
+    function removeRule(index) {
+      rules.splice(index, 1);
+      renderRules();
+    }
+
+    function renderRules(assignment = null) {
+      const list = document.getElementById("rulesList");
+      list.innerHTML = rules.map((r, i) => {
+        const label = r.type === "MUST_TOGETHER" ? "MUST be with"
+                    : r.type === "MUST_APART" ? "MUST NOT be with"
+                    : `PREFERS (Penalty: +${r.pts} if split)`;
+
+        let statusBadge = "";
+        if (assignment && assignment[r.a] !== undefined && assignment[r.b] !== undefined) {
+          const same = assignment[r.a] === assignment[r.b];
+          const met = (r.type === "MUST_TOGETHER" && same) ||
+                      (r.type === "MUST_APART" && !same) ||
+                      (r.type === "PREFER" && same);
+          statusBadge = met
+            ? `<span class="badge-ok">✓ Met (0 pts)</span>`
+            : `<span class="badge-miss">✕ Missed (+${r.type === "PREFER" ? r.pts : "100,000"} pts)</span>`;
+        }
+
+        return `<div class="rule-item">
+          <span><strong>${r.a}</strong> ${label} <strong>${r.b}</strong> ${statusBadge}</span>
+          <button class="secondary" style="padding: 2px 8px;" onclick="removeRule(${i})">✕</button>
+        </div>`;
+      }).join("");
+    }
+
+    // Lower penalty is better; 0 is a mathematically perfect assignment
+    function calculatePenalty(assignment) {
+      let penalty = 0;
+      const HARD_PENALTY = 100000;
+
+      for (const r of rules) {
+        const sameGroup = assignment[r.a] === assignment[r.b];
+        if (r.type === "MUST_TOGETHER" && !sameGroup) penalty += HARD_PENALTY;
+        if (r.type === "MUST_APART" && sameGroup) penalty += HARD_PENALTY;
+        if (r.type === "PREFER" && !sameGroup) penalty += r.pts;
+      }
+      return penalty;
+    }
+
+    function generate() {
+      const students = getStudents();
+      const k = parseInt(document.getElementById("numGroups").value, 10);
+      if (students.length < k) return alert("Need at least as many students as groups.");
+
+      let shuffled = [...students].sort(() => Math.random() - 0.5);
+      let current = {};
+      shuffled.forEach((s, idx) => current[s] = idx % k);
+
+      let best = { ...current };
+      let bestPenalty = calculatePenalty(best);
+      const iterations = 15000;
+
+      for (let step = 0; step < iterations; step++) {
+        if (bestPenalty === 0) break; // Stop early if perfection (0) is reached
+
+        const temp = Math.max(0.05, 5.0 * (1 - step / iterations));
+        const i = Math.floor(Math.random() * students.length);
+        const j = Math.floor(Math.random() * students.length);
+        if (i === j) continue;
+
+        const sA = students[i], sB = students[j];
+        if (current[sA] === current[sB]) continue;
+
+        const candidate = { ...current, [sA]: current[sB], [sB]: current[sA] };
+        const currPenalty = calculatePenalty(current);
+        const candPenalty = calculatePenalty(candidate);
+
+        // Accept if penalty decreases, or occasionally if worse to escape local traps
+        if (candPenalty < currPenalty || Math.random() < Math.exp((currPenalty - candPenalty) / temp)) {
+          current = candidate;
+          if (candPenalty < bestPenalty) {
+            best = { ...candidate };
+            bestPenalty = candPenalty;
+          }
+        }
+      }
+
+      const maxPossiblePenalty = rules.reduce((sum, r) => sum + (r.type === "PREFER" ? r.pts : 0), 0);
+      const statusEl = document.getElementById("status");
+
+      if (bestPenalty >= 100000) {
+        statusEl.innerHTML = `<div class="warning">Conflict Warning: Required rules could not all be satisfied (Penalty: ${bestPenalty}).</div>`;
+      } else if (bestPenalty === 0) {
+        statusEl.innerHTML = `<div class="success">Perfect Score: 0 penalty points! (All required & optional rules met)</div>`;
+      } else {
+        statusEl.innerHTML = `<strong>Best Penalty Score: ${bestPenalty}</strong> (out of ${maxPossiblePenalty} optional preference points; 0 = perfect)`;
+      }
+
+      renderRules(best);
+
+      const groups = Array.from({ length: k }, () => []);
+      for (const [student, grp] of Object.entries(best)) {
+        groups[grp].push(student);
+      }
+
+      document.getElementById("output").innerHTML = groups.map((members, idx) => `
+        <div class="group-box">
+          <h3>Group ${idx + 1} (${members.length})</h3>
+          <ul>${members.map(m => `<li>${m}</li>`).join("")}</ul>
+        </div>
+      `).join("");
+    }
+
+    syncDropdowns();
+  </script>
+</body>
+</html>
