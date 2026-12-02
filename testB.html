@@ -17,6 +17,8 @@
     .rule-item { display: flex; justify-content: space-between; background: #f1f5f9; padding: 0.4rem 0.8rem; border-radius: 6px; margin-bottom: 0.4rem; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; }
     .group-box { background: #eff6ff; border: 1px solid #bfdbfe; padding: 1rem; border-radius: 8px; }
+    .group-box h3 { margin-top: 0; margin-bottom: 0.5rem; font-size: 1.05rem; }
+    .group-box ul { margin: 0; padding-left: 1.25rem; }
     .size-box { display: flex; flex-direction: column; gap: 0.25rem; background: #f8fafc; border: 1px solid #e2e8f0; padding: 0.6rem 0.8rem; border-radius: 6px; }
     .warning { color: #b91c1c; font-weight: bold; }
     .success { color: #15803d; font-weight: bold; }
@@ -208,68 +210,85 @@
         return alert("Det måste finnas minst lika många elever som grupper.");
       }
 
-      // Skapa grupp-platser baserat på jämna eller individuella storlekar
       let groupSlots = [];
       if (isCustom) {
         const sizes = getCustomSizes();
         const totalSlots = sizes.reduce((a, b) => a + b, 0);
         if (totalSlots !== students.length) {
-return alert(Summan av gruppstorlekarna (${totalSlots}) måste vara lika med antalet elever (${students.length}).);
-}
-sizes.forEach((size, grpIdx) => {
-for (let i = 0; i < size; i++) groupSlots.push(grpIdx);
-});
-} else {
-for (let i = 0; i < students.length; i++) {
-groupSlots.push(i % k);
-}
-}
-let shuffled = [...students].sort(() => Math.random() - 0.5);
-let current = {};
-shuffled.forEach((s, idx) => current[s] = groupSlots[idx]);
-let best = { ...current };
-let bestPenalty = calculatePenalty(best);
-const iterations = 15000;
-for (let step = 0; step < iterations; step++) {
-if (bestPenalty === 0) break;
-const temp = Math.max(0.05, 5.0 * (1 - step / iterations));
-const i = Math.floor(Math.random() * students.length);
-const j = Math.floor(Math.random() * students.length);
-if (i === j) continue;
-const sA = students[i], sB = students[j];
-if (current[sA] === current[sB]) continue;
-const candidate = { ...current, [sA]: current[sB], [sB]: current[sA] };
-const currPenalty = calculatePenalty(current);
-const candPenalty = calculatePenalty(candidate);
-if (candPenalty < currPenalty || Math.random() < Math.exp((currPenalty - candPenalty) / temp)) {
-current = candidate;
-if (candPenalty < bestPenalty) {
-best = { ...candidate };
-bestPenalty = candPenalty;
-}
-}
-}
-const maxOptionalPenalty = rules.reduce((sum, r) => {
-const isOpt = r.type === "PREFER_TOGETHER" || r.type === "PREFER_APART";
-return sum + (isOpt ? r.pts : 0);
-}, 0);
-const statusEl = document.getElementById("status");
-if (bestPenalty >= 100000) {
-statusEl.innerHTML = <div class="warning">Konfliktvarning: Alla obligatoriska krav kunde inte uppfyllas (Straffpoäng: ${bestPenalty}).</div>;
-} else if (bestPenalty === 0) {
-statusEl.innerHTML = <div class="success">Perfekt resultat: 0 straffpoäng! (Alla krav och önskemål är uppfyllda)</div>;
-} else {
-statusEl.innerHTML = <strong>Bästa straffpoäng: ${bestPenalty}</strong> (av max ${maxOptionalPenalty} valfria straffpoäng; 0 = perfekt);
-}
-renderRules(best);
-const groups = Array.from({ length: k }, () => []);
-for (const [student, grp] of Object.entries(best)) {
-groups[grp].push(student);
-}
-document.getElementById("output").innerHTML = groups.map((members, idx) => `
+          return alert(`Summan av gruppstorlekarna (${totalSlots}) måste vara lika med antalet elever (${students.length}).`);
+        }
+        sizes.forEach((size, grpIdx) => {
+          for (let i = 0; i < size; i++) groupSlots.push(grpIdx);
+        });
+      } else {
+        for (let i = 0; i < students.length; i++) {
+          groupSlots.push(i % k);
+        }
+      }
 
-Grupp ${idx + 1} (${members.length} st)
-{members.map(m => `<li>{m}`).join("")}
-`).join("");
-}
-syncDropdowns();
+      let shuffled = [...students].sort(() => Math.random() - 0.5);
+      let current = {};
+      shuffled.forEach((s, idx) => current[s] = groupSlots[idx]);
+
+      let best = { ...current };
+      let bestPenalty = calculatePenalty(best);
+      const iterations = 15000;
+
+      for (let step = 0; step < iterations; step++) {
+        if (bestPenalty === 0) break;
+        const temp = Math.max(0.05, 5.0 * (1 - step / iterations));
+        const i = Math.floor(Math.random() * students.length);
+        const j = Math.floor(Math.random() * students.length);
+        if (i === j) continue;
+
+        const sA = students[i], sB = students[j];
+        if (current[sA] === current[sB]) continue;
+
+        const candidate = { ...current, [sA]: current[sB], [sB]: current[sA] };
+        const currPenalty = calculatePenalty(current);
+        const candPenalty = calculatePenalty(candidate);
+
+        if (candPenalty < currPenalty || Math.random() < Math.exp((currPenalty - candPenalty) / temp)) {
+          current = candidate;
+          if (candPenalty < bestPenalty) {
+            best = { ...candidate };
+            bestPenalty = candPenalty;
+          }
+        }
+      }
+
+      const maxOptionalPenalty = rules.reduce((sum, r) => {
+        const isOpt = r.type === "PREFER_TOGETHER" || r.type === "PREFER_APART";
+        return sum + (isOpt ? r.pts : 0);
+      }, 0);
+
+      const statusEl = document.getElementById("status");
+      if (bestPenalty >= 100000) {
+        statusEl.innerHTML = `<div class="warning">Konfliktvarning: Alla obligatoriska krav kunde inte uppfyllas (Straffpoäng: ${bestPenalty}).</div>`;
+      } else if (bestPenalty === 0) {
+        statusEl.innerHTML = `<div class="success">Perfekt resultat: 0 straffpoäng! (Alla krav och önskemål är uppfyllda)</div>`;
+      } else {
+        statusEl.innerHTML = `<strong>Bästa straffpoäng: ${bestPenalty}</strong> (av max ${maxOptionalPenalty} valfria straffpoäng; 0 = perfekt)`;
+      }
+
+      renderRules(best);
+
+      const groups = Array.from({ length: k }, () => []);
+      for (const [student, grp] of Object.entries(best)) {
+        groups[grp].push(student);
+      }
+
+      document.getElementById("output").innerHTML = groups.map((members, idx) => `
+        <div class="group-box">
+          <h3>Grupp ${idx + 1} (${members.length} st)</h3>
+          <ul>
+            ${members.map(m => `<li>${m}</li>`).join("")}
+          </ul>
+        </div>
+      `).join("");
+    }
+
+    syncDropdowns();
+  </script>
+</body>
+</html>
