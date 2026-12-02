@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Gruppgenerator</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; background: #f8fafc; color: #0f172a; }
+    .card { background: white; padding: 1.5rem; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 1.5rem; }
+    h1, h2 { margin-top: 0; }
+    textarea, select, input, button { padding: 0.5rem; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.95rem; }
+    textarea { width: 100%; height: 90px; box-sizing: border-box; }
+    .row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.75rem; }
+    button { background: #2563eb; color: white; border: none; cursor: pointer; font-weight: 600; padding: 0.6rem 1.2rem; }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: #64748b; }
+    .rule-item { display: flex; justify-content: space-between; background: #f1f5f9; padding: 0.4rem 0.8rem; border-radius: 6px; margin-bottom: 0.4rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; }
+    .group-box { background: #eff6ff; border: 1px solid #bfdbfe; padding: 1rem; border-radius: 8px; }
+    .size-box { display: flex; flex-direction: column; gap: 0.25rem; background: #f8fafc; border: 1px solid #e2e8f0; padding: 0.6rem 0.8rem; border-radius: 6px; }
+    .warning { color: #b91c1c; font-weight: bold; }
+    .success { color: #15803d; font-weight: bold; }
+    .badge-ok { color: #15803d; font-weight: 600; }
+    .badge-miss { color: #b91c1c; font-weight: 600; }
+    .muted { color: #475569; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+
+  <h1>Gruppgenerator med önskemål</h1>
+
+  <div class="card">
+    <h2>1. Elever & gruppstorlekar</h2>
+    <p>Skriv in upp till 25+ elevnamn (ett per rad eller separerade med kommatecken):</p>
+    <textarea id="studentsInput" oninput="updateSummary()">Alice, Bob, Charlie, Diana, Evan, Fiona, George, Hannah, Ian, Julia, Kevin, Liam</textarea>
+    
+    <div class="row" style="margin-top: 0.75rem;">
+      <label>Antal grupper: 
+        <input type="number" id="numGroups" value="3" min="2" max="15" style="width: 60px;" onchange="renderGroupSizeInputs()">
+      </label>
+      <label style="margin-left: 0.5rem;">
+        <input type="checkbox" id="customSizesToggle" onchange="toggleCustomSizes()"> Ange individuella gruppstorlekar
+      </label>
+      <button class="secondary" onclick="syncDropdowns()">Uppdatera elevlistor</button>
+    </div>
+
+    <div id="customSizesContainer" style="display: none; margin-top: 0.75rem;">
+      <div id="groupSizeInputs" class="row"></div>
+      <div id="sizeValidation" class="muted"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. Krav & valfria önskemål</h2>
+    <div class="row">
+      <select id="personA"></select>
+      <select id="ruleType" onchange="togglePoints()">
+        <option value="MUST_TOGETHER">MÅSTE vara tillsammans (Krav)</option>
+        <option value="MUST_APART">FÅR INTE vara tillsammans (Krav)</option>
+        <option value="PREFER_TOGETHER">ÖNSKAR vara tillsammans (Straffpoäng om delade)</option>
+        <option value="PREFER_APART">ÖNSKAR INTE vara tillsammans (Straffpoäng om i samma)</option>
+      </select>
+      <select id="personB"></select>
+      <input type="number" id="pointsInput" value="10" min="1" max="10" style="width: 65px; display: none;" title="Straffpoäng om regeln bryts (1-10)">
+      <button onclick="addRule()">Lägg till regel</button>
+    </div>
+    <div id="rulesList"></div>
+  </div>
+
+  <div class="card">
+    <button onclick="generate()" style="width: 100%; font-size: 1.1rem;">Skapa optimala grupper (Mål: 0 poäng)</button>
+    <div id="status" style="margin-top: 1rem;"></div>
+    <div id="output" class="grid" style="margin-top: 1rem;"></div>
+  </div>
+
+  <script>
+    let rules = [];
+
+    function getStudents() {
+      return document.getElementById("studentsInput").value
+        .split(/[\n,]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+    }
+
+    function syncDropdowns() {
+      const students = getStudents();
+      ["personA", "personB"].forEach((id, idx) => {
+        const sel = document.getElementById(id);
+        sel.innerHTML = students.map(s => `<option value="${s}">${s}</option>`).join("");
+        if (students.length > 1 && idx === 1) sel.selectedIndex = 1;
+      });
+      updateSummary();
+    }
+
+    function toggleCustomSizes() {
+      const isCustom = document.getElementById("customSizesToggle").checked;
+      document.getElementById("customSizesContainer").style.display = isCustom ? "block" : "none";
+      if (isCustom) renderGroupSizeInputs();
+    }
+
+    function renderGroupSizeInputs() {
+      const k = parseInt(document.getElementById("numGroups").value, 10) || 2;
+      const students = getStudents();
+      const baseSize = Math.floor(students.length / k);
+      const remainder = students.length % k;
+
+      const container = document.getElementById("groupSizeInputs");
+      container.innerHTML = Array.from({ length: k }, (_, idx) => {
+        const defaultVal = baseSize + (idx < remainder ? 1 : 0);
+        return `<div class="size-box">
+          <label for="grpSize_${idx}"><strong>Grupp ${idx + 1}</strong></label>
+          <input type="number" id="grpSize_${idx}" class="grp-size-input" value="${defaultVal}" min="1" max="50" style="width: 65px;" oninput="updateSummary()">
+        </div>`;
+      }).join("");
+      updateSummary();
+    }
+
+    function getCustomSizes() {
+      return Array.from(document.querySelectorAll(".grp-size-input"))
+        .map(inp => parseInt(inp.value, 10) || 0);
+    }
+
+    function updateSummary() {
+      const isCustom = document.getElementById("customSizesToggle").checked;
+      if (!isCustom) return;
+
+      const students = getStudents();
+      const sizes = getCustomSizes();
+      const sum = sizes.reduce((a, b) => a + b, 0);
+      const el = document.getElementById("sizeValidation");
+
+      if (sum === students.length) {
+        el.innerHTML = `<span class="badge-ok">✓ Antal platser (${sum}) stämmer med antal elever (${students.length}).</span>`;
+      } else {
+        el.innerHTML = `<span class="badge-miss">⚠ Du har angett ${sum} platser, men det finns ${students.length} elever i listan.</span>`;
+      }
+    }
+
+    function togglePoints() {
+      const type = document.getElementById("ruleType").value;
+      const isOptional = type === "PREFER_TOGETHER" || type === "PREFER_APART";
+      document.getElementById("pointsInput").style.display = isOptional ? "inline-block" : "none";
+    }
+
+    function addRule() {
+      const a = document.getElementById("personA").value;
+      const b = document.getElementById("personB").value;
+      const type = document.getElementById("ruleType").value;
+      const pts = parseInt(document.getElementById("pointsInput").value, 10) || 1;
+      if (!a || !b || a === b) return alert("Välj två olika elever.");
+      rules.push({ a, b, type, pts });
+      renderRules();
+    }
+
+    function removeRule(index) {
+      rules.splice(index, 1);
+      renderRules();
+    }
+
+    function renderRules(assignment = null) {
+      const list = document.getElementById("rulesList");
+      list.innerHTML = rules.map((r, i) => {
+        let label = "";
+        if (r.type === "MUST_TOGETHER") label = "MÅSTE vara med";
+        else if (r.type === "MUST_APART") label = "FÅR INTE vara med";
+        else if (r.type === "PREFER_TOGETHER") label = `ÖNSKAR vara med (Straff: +${r.pts} om delade)`;
+        else if (r.type === "PREFER_APART") label = `ÖNSKAR INTE vara med (Straff: +${r.pts} om i samma)`;
+
+        let statusBadge = "";
+        if (assignment && assignment[r.a] !== undefined && assignment[r.b] !== undefined) {
+          const same = assignment[r.a] === assignment[r.b];
+          const met = ((r.type === "MUST_TOGETHER" || r.type === "PREFER_TOGETHER") && same) ||
+                      ((r.type === "MUST_APART" || r.type === "PREFER_APART") && !same);
+          const isOptional = r.type === "PREFER_TOGETHER" || r.type === "PREFER_APART";
+          statusBadge = met
+            ? `<span class="badge-ok">✓ Uppfylld (0 p)</span>`
+            : `<span class="badge-miss">✕ Bruten (+${isOptional ? r.pts : "100 000"} p)</span>`;
+        }
+
+        return `<div class="rule-item">
+          <span><strong>${r.a}</strong> ${label} <strong>${r.b}</strong> ${statusBadge}</span>
+          <button class="secondary" style="padding: 2px 8px;" onclick="removeRule(${i})">✕</button>
+        </div>`;
+      }).join("");
+    }
+
+    function calculatePenalty(assignment) {
+      let penalty = 0;
+      const HARD_PENALTY = 100000;
+
+      for (const r of rules) {
+        const sameGroup = assignment[r.a] === assignment[r.b];
+        if (r.type === "MUST_TOGETHER" && !sameGroup) penalty += HARD_PENALTY;
+        if (r.type === "MUST_APART" && sameGroup) penalty += HARD_PENALTY;
+        if (r.type === "PREFER_TOGETHER" && !sameGroup) penalty += r.pts;
+        if (r.type === "PREFER_APART" && sameGroup) penalty += r.pts;
+      }
+      return penalty;
+    }
+
+    function generate() {
+      const students = getStudents();
+      const k = parseInt(document.getElementById("numGroups").value, 10);
+      const isCustom = document.getElementById("customSizesToggle").checked;
+
+      if (students.length < k) {
+        return alert("Det måste finnas minst lika många elever som grupper.");
+      }
+
+      // Skapa grupp-platser baserat på jämna eller individuella storlekar
+      let groupSlots = [];
+      if (isCustom) {
+        const sizes = getCustomSizes();
+        const totalSlots = sizes.reduce((a, b) => a + b, 0);
+        if (totalSlots !== students.length) {
+return alert(Summan av gruppstorlekarna (${totalSlots}) måste vara lika med antalet elever (${students.length}).);
+}
+sizes.forEach((size, grpIdx) => {
+for (let i = 0; i < size; i++) groupSlots.push(grpIdx);
+});
+} else {
+for (let i = 0; i < students.length; i++) {
+groupSlots.push(i % k);
+}
+}
+let shuffled = [...students].sort(() => Math.random() - 0.5);
+let current = {};
+shuffled.forEach((s, idx) => current[s] = groupSlots[idx]);
+let best = { ...current };
+let bestPenalty = calculatePenalty(best);
+const iterations = 15000;
+for (let step = 0; step < iterations; step++) {
+if (bestPenalty === 0) break;
+const temp = Math.max(0.05, 5.0 * (1 - step / iterations));
+const i = Math.floor(Math.random() * students.length);
+const j = Math.floor(Math.random() * students.length);
+if (i === j) continue;
+const sA = students[i], sB = students[j];
+if (current[sA] === current[sB]) continue;
+const candidate = { ...current, [sA]: current[sB], [sB]: current[sA] };
+const currPenalty = calculatePenalty(current);
+const candPenalty = calculatePenalty(candidate);
+if (candPenalty < currPenalty || Math.random() < Math.exp((currPenalty - candPenalty) / temp)) {
+current = candidate;
+if (candPenalty < bestPenalty) {
+best = { ...candidate };
+bestPenalty = candPenalty;
+}
+}
+}
+const maxOptionalPenalty = rules.reduce((sum, r) => {
+const isOpt = r.type === "PREFER_TOGETHER" || r.type === "PREFER_APART";
+return sum + (isOpt ? r.pts : 0);
+}, 0);
+const statusEl = document.getElementById("status");
+if (bestPenalty >= 100000) {
+statusEl.innerHTML = <div class="warning">Konfliktvarning: Alla obligatoriska krav kunde inte uppfyllas (Straffpoäng: ${bestPenalty}).</div>;
+} else if (bestPenalty === 0) {
+statusEl.innerHTML = <div class="success">Perfekt resultat: 0 straffpoäng! (Alla krav och önskemål är uppfyllda)</div>;
+} else {
+statusEl.innerHTML = <strong>Bästa straffpoäng: ${bestPenalty}</strong> (av max ${maxOptionalPenalty} valfria straffpoäng; 0 = perfekt);
+}
+renderRules(best);
+const groups = Array.from({ length: k }, () => []);
+for (const [student, grp] of Object.entries(best)) {
+groups[grp].push(student);
+}
+document.getElementById("output").innerHTML = groups.map((members, idx) => `
+
+Grupp ${idx + 1} (${members.length} st)
+{members.map(m => `<li>{m}`).join("")}
+`).join("");
+}
+syncDropdowns();
